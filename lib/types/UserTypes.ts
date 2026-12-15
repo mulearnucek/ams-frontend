@@ -186,3 +186,60 @@ export interface BulkCreateUsersResponseData {
   /** Newly created Google Workspace accounts (generate_mail rows only) — name/candidate code/email/password. */
   credentials?: BulkCreateUsersCredential[];
 }
+
+// ─── Bulk Update & Delete payloads ────────────────────────────────────────────
+
+export interface BulkUpdateUserPatch {
+  first_name?: string;
+  last_name?: string;
+  phone?: number;
+  role?: UserRole;
+  gender?: Gender;
+  profile?: Partial<
+    StudentProfile &
+      StaffProfile & { relation?: ParentRelation; child_candidate_code?: string }
+  >;
+}
+
+export interface BulkUpdateUserItem {
+  id: string;
+  email: string;
+  name: string;
+  data: UpdateUserData;
+}
+
+export interface BulkUpdateUsersSuccess {
+  userId: string;
+  email: string;
+  name: string;
+}
+
+export interface BulkUpdateUsersFailure {
+  userId: string;
+  email: string;
+  name: string;
+  error: string;
+}
+
+export interface BulkUpdateUsersResponseData {
+  success: BulkUpdateUsersSuccess[];
+  failed: BulkUpdateUsersFailure[];
+}
+
+export interface BulkDeleteUsersSuccess {
+  userId: string;
+  email: string;
+  name: string;
+}
+
+export interface BulkDeleteUsersFailure {
+  userId: string;
+  email: string;
+  name: string;
+  error: string;
+}
+
+export interface BulkDeleteUsersResponseData {
+  success: BulkDeleteUsersSuccess[];
+  failed: BulkDeleteUsersFailure[];
+}

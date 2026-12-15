@@ -25,8 +25,10 @@ import {
   PaginationPrevious,
 } from "@/components/ui/pagination";
 import { CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertCircle, Eye, Pencil, Trash2, Search, UserPlus, Upload, Download, Loader2, ChevronRight, ChevronDown, Folder, Users, LayoutList } from "lucide-react";
+import { AlertCircle, Eye, Pencil, Trash2, Search, UserPlus, Upload, Download, Loader2, ChevronRight, ChevronDown, Folder, Users, LayoutList, ArrowRightLeft, FileSpreadsheet, X } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -40,6 +42,9 @@ import { UserDialog } from "./user-dialog";
 import { DeleteUserDialog } from "./delete-user-dialog";
 import { AddUserDialog } from "./add-user-dialog";
 import { BulkUploadDialog, templateHeadersForRole, downloadTextFile } from "./bulk-upload-dialog";
+import { BulkEditUsersDialog } from "./bulk-edit-users-dialog";
+import { BulkDeleteUsersDialog } from "./bulk-delete-users-dialog";
+import { BulkEditCsvDialog } from "./bulk-edit-csv-dialog";
 
 const DEFAULT_ITEMS_PER_PAGE = 10;
 
@@ -81,6 +86,11 @@ export default function UsersPage() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [addUserDialogOpen, setAddUserDialogOpen] = useState(false);
   const [bulkUploadDialogOpen, setBulkUploadDialogOpen] = useState(false);
+  const [bulkEditDialogOpen, setBulkEditDialogOpen] = useState(false);
+  const [bulkEditInitialFocus, setBulkEditInitialFocus] = useState<"batch" | null>(null);
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [bulkEditCsvDialogOpen, setBulkEditCsvDialogOpen] = useState(false);
+  const [selectedUsersMap, setSelectedUsersMap] = useState<Map<string, User>>(() => new Map());
   const [isExporting, setIsExporting] = useState(false);
 
   const toggleYear = (year: number) => {
@@ -205,11 +215,80 @@ export default function UsersPage() {
 
   useEffect(() => { fetchUsers(); }, [fetchUsers]);
 
+  // Keep selectedUsersMap synced with fresh User objects whenever the list reloads
+  useEffect(() => {
+    setSelectedUsersMap((prev) => {
+      if (prev.size === 0) return prev;
+      let changed = false;
+      const next = new Map(prev);
+      for (const u of users) {
+        if (next.has(u._id) && next.get(u._id) !== u) {
+          next.set(u._id, u);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [users]);
 
+  const selectedUsers = useMemo(
+    () => Array.from(selectedUsersMap.values()),
+    [selectedUsersMap]
+  );
+
+  const selectedHasStudents = useMemo(
+    () => selectedUsers.some((u) => u.role === "student"),
+    [selectedUsers]
+  );
+
+  const allOnPageSelected = useMemo(
+    () => users.length > 0 && users.every((u) => selectedUsersMap.has(u._id)),
+    [users, selectedUsersMap]
+  );
+
+  const someOnPageSelected = useMemo(
+    () => users.some((u) => selectedUsersMap.has(u._id)) && !allOnPageSelected,
+    [users, selectedUsersMap, allOnPageSelected]
+  );
+
+  const toggleUserSelection = (user: User, checked: boolean) => {
+    setSelectedUsersMap((prev) => {
+      const next = new Map(prev);
+      if (checked) {
+        next.set(user._id, user);
+      } else {
+        next.delete(user._id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectPage = (checked: boolean) => {
+    setSelectedUsersMap((prev) => {
+      const next = new Map(prev);
+      if (checked) {
+        for (const u of users) next.set(u._id, u);
+      } else {
+        for (const u of users) next.delete(u._id);
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedUsersMap(new Map());
+
+  const removeSelectedIds = (ids: string[]) => {
+    setSelectedUsersMap((prev) => {
+      const next = new Map(prev);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  };
 
   const handleDelete = async (userId: string) => {
     try {
       await deleteUserById(userId);
+      removeSelectedIds([userId]);
       await fetchUsers();
       setDeleteDialogOpen(false);
       setSelectedUser(null);
@@ -330,6 +409,7 @@ export default function UsersPage() {
               {isExporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
               Export CSV
             </Button>
+            <Button variant="outline" onClick={() => setBulkEditCsvDialogOpen(true)}><FileSpreadsheet className="mr-2 h-4 w-4" /> Bulk Edit CSV</Button>
             <Button variant="outline" onClick={() => setBulkUploadDialogOpen(true)}><Upload className="mr-2 h-4 w-4" /> Import CSV</Button>
             <Button onClick={() => setAddUserDialogOpen(true)}><UserPlus className="mr-2 h-4 w-4" /> Add New User</Button>
           </div>
@@ -344,6 +424,7 @@ export default function UsersPage() {
               setCurrentPage(1);
               setSearchQuery("");
               setActiveSearch("");
+              clearSelection();
               if (tab !== "student" && (sortOption === "candidate-asc" || sortOption === "candidate-desc")) {
                 setSortOption("name-asc");
               }
@@ -365,6 +446,60 @@ export default function UsersPage() {
               className="pl-9"
             />
           </div>
+
+          {selectedUsers.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <Badge variant="secondary">{selectedUsers.length}</Badge>
+                <span>user{selectedUsers.length === 1 ? "" : "s"} selected</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedHasStudents && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setBulkEditInitialFocus("batch");
+                      setBulkEditDialogOpen(true);
+                    }}
+                  >
+                    <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
+                    Move to Batch
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setBulkEditInitialFocus(null);
+                    setBulkEditDialogOpen(true);
+                  }}
+                >
+                  <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                  Bulk Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulkEditCsvDialogOpen(true)}
+                >
+                  <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" />
+                  Export / Edit CSV
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => setBulkDeleteDialogOpen(true)}
+                >
+                  <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                  Bulk Delete
+                </Button>
+                <Button size="sm" variant="ghost" onClick={clearSelection}>
+                  <X className="mr-1 h-3.5 w-3.5" />
+                  Clear
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className={selectedTab === "student" ? "flex flex-col lg:flex-row rounded-lg border shadow-sm overflow-hidden bg-card" : ""}>
             {selectedTab === "student" && (
@@ -405,6 +540,19 @@ export default function UsersPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
+                      <TableHead className="w-10">
+                        <Checkbox
+                          checked={
+                            allOnPageSelected
+                              ? true
+                              : someOnPageSelected
+                                ? "indeterminate"
+                                : false
+                          }
+                          onCheckedChange={(c) => toggleSelectPage(Boolean(c))}
+                          aria-label="Select all users on page"
+                        />
+                      </TableHead>
                       <TableHead>Name</TableHead>
                       <TableHead>Email</TableHead>
                       <TableHead className="hidden lg:table-cell">
@@ -417,14 +565,22 @@ export default function UsersPage() {
                   <TableBody>
                     {isLoading ? Array.from({ length: 5 }).map((_, i) => (
                       <TableRow key={i}>
-                        <TableCell><Skeleton className="h-4 w-32" /></TableCell><TableCell><Skeleton className="h-4 w-48" /></TableCell><TableCell><Skeleton className="h-4 w-24" /></TableCell><TableCell><Skeleton className="h-4 w-16" /></TableCell><TableCell><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
+                        <TableCell><Skeleton className="h-4 w-4" /></TableCell><TableCell><Skeleton className="h-4 w-32" /></TableCell><TableCell><Skeleton className="h-4 w-48" /></TableCell><TableCell><Skeleton className="h-4 w-24" /></TableCell><TableCell><Skeleton className="h-4 w-16" /></TableCell><TableCell><Skeleton className="h-8 w-24 ml-auto" /></TableCell>
                       </TableRow>
                     )) : users.length === 0 ? (
-                      <TableRow><TableCell colSpan={5} className="h-112 text-center text-muted-foreground"><Users className="h-8 w-8 mx-auto mb-2 opacity-20" /><p>No users found</p></TableCell></TableRow>
+                      <TableRow><TableCell colSpan={6} className="h-112 text-center text-muted-foreground"><Users className="h-8 w-8 mx-auto mb-2 opacity-20" /><p>No users found</p></TableCell></TableRow>
                     ) : users.map((user) => {
                       const p = (user.profile ?? {}) as any;
+                      const isSelected = selectedUsersMap.has(user._id);
                       return (
-                        <TableRow key={user._id}>
+                        <TableRow key={user._id} data-state={isSelected ? "selected" : undefined}>
+                          <TableCell>
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={(c) => toggleUserSelection(user, Boolean(c))}
+                              aria-label={`Select ${user.name}`}
+                            />
+                          </TableCell>
                           <TableCell className="font-medium">
                             <div className="flex flex-col">
                               <span>{user.name}</span>
@@ -458,7 +614,22 @@ export default function UsersPage() {
               {pagination && (
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-4">
                   <p className="text-xs text-muted-foreground">Showing {startItem}–{endItem} of {pagination.totalUsers} users</p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Select
+                      value={String(itemsPerPage)}
+                      onValueChange={(v) => {
+                        setItemsPerPage(Number(v));
+                        setCurrentPage(1);
+                      }}
+                    >
+                      <SelectTrigger className="w-28 text-xs h-8"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="10">10 / page</SelectItem>
+                        <SelectItem value="25">25 / page</SelectItem>
+                        <SelectItem value="50">50 / page</SelectItem>
+                        <SelectItem value="100">100 / page</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <Select value={sortOption} onValueChange={(v) => setSortOption(v as SortOption)}>
                       <SelectTrigger className="w-44 text-xs h-8"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -489,12 +660,44 @@ export default function UsersPage() {
       </div>
       {selectedUser && (
         <>
-          <UserDialog user={selectedUser} open={userDialogOpen} onOpenChange={setUserDialogOpen} initialMode={dialogMode} onSuccess={fetchUsers} />
+          <UserDialog user={selectedUser} batches={batches} open={userDialogOpen} onOpenChange={setUserDialogOpen} initialMode={dialogMode} onSuccess={fetchUsers} />
           <DeleteUserDialog user={selectedUser} open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen} onConfirm={() => handleDelete(selectedUser._id)} />
         </>
       )}
       <AddUserDialog open={addUserDialogOpen} onOpenChange={setAddUserDialogOpen} onSuccess={fetchUsers} />
       <BulkUploadDialog open={bulkUploadDialogOpen} onOpenChange={setBulkUploadDialogOpen} onSuccess={fetchUsers} />
+      <BulkEditUsersDialog
+        users={selectedUsers}
+        batches={batches}
+        open={bulkEditDialogOpen}
+        onOpenChange={setBulkEditDialogOpen}
+        initialFocusField={bulkEditInitialFocus}
+        onRemoveUser={(id) => removeSelectedIds([id])}
+        onSuccess={(succeededIds) => {
+          removeSelectedIds(succeededIds);
+          fetchUsers();
+        }}
+      />
+      <BulkDeleteUsersDialog
+        users={selectedUsers}
+        open={bulkDeleteDialogOpen}
+        onOpenChange={setBulkDeleteDialogOpen}
+        onSuccess={(deletedIds) => {
+          removeSelectedIds(deletedIds);
+          fetchUsers();
+        }}
+      />
+      <BulkEditCsvDialog
+        open={bulkEditCsvDialogOpen}
+        onOpenChange={setBulkEditCsvDialogOpen}
+        selectedUsers={selectedUsers}
+        visibleUsers={users}
+        batches={batches}
+        activeTab={selectedTab}
+        activeSearch={activeSearch}
+        selectedBatchId={selectedBatchId}
+        onSuccess={fetchUsers}
+      />
     </>
   );
 }

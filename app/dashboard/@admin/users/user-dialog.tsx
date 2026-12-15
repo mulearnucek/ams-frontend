@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { format } from "date-fns";
 import { getUserById, updateUserById, deleteUserById } from "@/lib/api/user";
+import { Batch } from "@/lib/api/batch";
 import { User, UpdateUserData } from "@/lib/types/UserTypes";
 import {
   Dialog,
@@ -62,6 +63,7 @@ const userFormSchema = z.object({
   gender:     z.enum(["male", "female", "other"] as const).optional().or(z.literal(undefined)),
 
   // Student profile fields
+  batch:          z.string().optional(),
   adm_number:     z.string().optional(),
   adm_year:       z.number().optional(),
   candidate_code: z.string().optional(),
@@ -80,6 +82,7 @@ type UserFormValues = z.infer<typeof userFormSchema>;
 
 interface UserDialogProps {
   user: User;
+  batches?: Batch[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
@@ -90,6 +93,7 @@ interface UserDialogProps {
 
 export function UserDialog({
   user,
+  batches = [],
   open,
   onOpenChange,
   onSuccess,
@@ -215,6 +219,7 @@ export function UserDialog({
       phone:          undefined,
       gender:         undefined,
       adm_number:     "",
+      batch:          "",
       adm_year:       undefined,
       candidate_code: "",
       department:     undefined,
@@ -237,6 +242,7 @@ export function UserDialog({
         gender:     fullUser.gender,
 
         // Student fields (from profile)
+        batch:          typeof p.batch === "string" ? p.batch : (p.batch?._id ?? ""),
         adm_number:     p.adm_number     ?? "",
         adm_year:       p.adm_year,
         candidate_code: user.role === 'parent' ? p.child?.profile?.candidate_code ?? "" : p.candidate_code ?? "",
@@ -276,6 +282,7 @@ export function UserDialog({
       const profile: UpdateUserData["profile"] = {};
 
       if (role === "student") {
+        if (data.batch) profile.batch = data.batch;
         profile.adm_number     = data.adm_number;
         profile.adm_year       = data.adm_year;
         profile.candidate_code = data.candidate_code;
@@ -704,6 +711,32 @@ export function UserDialog({
                               </FormItem>
                             )}
                           />
+                          {batches.length > 0 && (
+                            <FormField
+                              control={form.control}
+                              name="batch"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Batch</FormLabel>
+                                  <Select onValueChange={field.onChange} value={field.value || ""}>
+                                    <FormControl>
+                                      <SelectTrigger>
+                                        <SelectValue placeholder="Select batch" />
+                                      </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                      {batches.map((b) => (
+                                        <SelectItem key={b._id} value={b._id}>
+                                          {b.name} ({b.adm_year} · {b.department})
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                  <FormMessage />
+                                </FormItem>
+                              )}
+                            />
+                          )}
                         </div>
                       ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
